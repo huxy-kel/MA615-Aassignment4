@@ -16,7 +16,7 @@ library(rvest)
 library(readxl) 
 ```
 
-#WDBD 
+#WDBD
 I loaded the dataset and found that some parts were messy. The year columns like “2018 \[YR2018\]”, “2019 \[YR2019\]”, etc., were in wide format, so I used pivot_longer() to make them into one column called “Year” and another called “Value”. Some values were “..” instead of numbers, so I used na_if() to change them into NA, and then turned them into numeric type. Also, the year column names had extra text, so I used str_extract() to get only the 4-digit year. There were also some useless columns like “X” or columns starting with “X.”, so I removed them.
 
 ```{r}
@@ -26,7 +26,7 @@ wdbd1<-wdbd |>
   select(-starts_with("X."), -X)
 wdbd1<-wdbd1 |>
   mutate(across(starts_with("X20"), ~ as.numeric(na_if(., ".."))))
-year<-wdbd1 |>
+wbdbcleaned<-wdbd1 |>
   pivot_longer(
     cols = any_of(c(
       "X2018..YR2018.",
@@ -41,8 +41,8 @@ year<-wdbd1 |>
     values_to = "Value"
   ) |>
   mutate(Year = str_extract(Year, "20\\d{2}")) 
-View(year)
-write_csv(year, "year.csv")
+head(wbdbcleaned)
+write_csv(wbdbcleaned, "wbdbcleaned.csv")
 ```
 
 #Movie 
@@ -60,8 +60,30 @@ movies1<-movies |>
   )
 movies1<-movies1 |>
   mutate(genres=na_if(genres,"(no genres listed)"))
-movies2<-movies1 |>
+moviescleaned<-movies1 |>
   separate_rows(genres, sep = "\\|")
-View(movies2)
-write_csv(movies2, "movies2.csv")
+head(moviescleaned)
+
+##otherways（generate by gpt）
+cat("\n=== Detailed Missing Value Analysis ===\n")
+
+# Missing value statistics by column
+missing_summary <- moviescleaned |>
+  summarise(across(everything(), ~sum(is.na(.)))) |>
+  pivot_longer(everything(), names_to = "column", values_to = "missing_count") |>
+  mutate(
+    total_rows = nrow(moviescleaned),
+    missing_percentage = round(missing_count / total_rows * 100, 2)
+  )
+
+print(missing_summary)
+
+# Check complete cases count
+complete_cases <- sum(complete.cases(moviescleaned))
+cat("\nComplete records:", complete_cases, "/", nrow(moviescleaned), 
+    sprintf("(%.1f%%)", complete_cases/nrow(moviescleaned)*100), "\n")
+moviesfinal<- moviescleaned |>
+  distinct() |>
+  arrange(movieId, genres)
+write_csv(moviesfinal, "moviesfinal.csv")
 ```
