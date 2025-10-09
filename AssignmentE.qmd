@@ -1,0 +1,131 @@
+---
+title: "Assignment4"
+format: html
+editor: visual
+---
+
+```{r}
+library(tidyr)
+library(stringr)
+library(readr)
+library(dplyr)
+library(data.table)
+library(labelled)
+library(magrittr)
+library(rvest)
+library(readxl) 
+```
+
+#WDBD I loaded the dataset and found that some parts were messy. The year columns like “2018 \[YR2018\]”, “2019 \[YR2019\]”, etc., were in wide format, so I used pivot_longer() to make them into one column called “Year” and another called “Value”. Some values were “..” instead of numbers, so I used na_if() to change them into NA, and then turned them into numeric type. Also, the year column names had extra text, so I used str_extract() to get only the 4-digit year. There were also some useless columns like “X” or columns starting with “X.”, so I removed them.
+
+```{r}
+wdbd<-read.csv("WDBD.csv")
+library(tidyverse)
+wdbd1<-wdbd |>
+  select(-starts_with("X."), -X)
+wdbd1<-wdbd1 |>
+  mutate(across(starts_with("X20"), ~ as.numeric(na_if(., ".."))))
+year<-wdbd1 |>
+  pivot_longer(
+    cols = any_of(c(
+      "X2018..YR2018.",
+      "X2019..YR2019.",
+      "X2020..YR2020.",
+      "X2021..YR2021.",
+      "X2022..YR2022.",
+      "X2023..YR2023.",
+      "X2024..YR2024."
+    )),
+    names_to = "Year",
+    values_to = "Value"
+  ) |>
+  mutate(Year = str_extract(Year, "20\\d{2}")) 
+View(year)
+```
+
+#Movie I read the movies.csv file and found that the movie titles included the release year in brackets, like “Movie Name (1999)”. To make the data cleaner, I used str_extract() to get the year and saved it in a new column called year. Then I removed the year from the original title using str_remove(), so the title column only has the movie name now. Some movies had “(no genres listed)” in the genres column, so I changed that to NA using na_if(). Also, some movies had multiple genres in one row, separated by “\|”. I used separate_rows() to split them into different rows, so now each row only has one genre. This makes the data easier to analyze by year or genre.
+
+```{r}
+movies<-read.csv("movies.csv")
+movies1<-movies |>
+  mutate(
+    year = str_extract(title, "\\(\\d{4}\\)") |> 
+      str_remove_all("[()]") |>
+      as.integer(),
+    title = str_remove(title, "\\s*\\(\\d{4}\\)") |> 
+      str_trim()
+  )
+movies1<-movies1 |>
+  mutate(genres=na_if(genres,"(no genres listed)"))
+movies2<-movies1 |>
+  separate_rows(genres, sep = "\\|")
+View(movies2)
+```
+
+#Ratings I read the ratings.csv file and used aggregate() to find the average rating and how many times each movie was rated. Then I used a histogram to look at the overall rating distribution. Most ratings are between 3 and 4. I also changed the timestamp into real date format, and made a new column to get the month. Then I used table() to count how many ratings were made each month, and used plot() to draw a line graph. This helped me see how the number of ratings changed over time.
+
+```{r}
+ratings<-read.csv("ratings.csv")
+avescore<-aggregate(rating~movieId, data=ratings, FUN=function(x)c(mean=mean(x), count=length(x)))
+hist(ratings$rating,breaks=10,main="distribution",xlab="ratings",ylab="frequency")
+ratings$date<-as.POSIXct(ratings$timestamp,origin="1970-01-01")
+ratings$month<-format(ratings$date,"%Y-%m")
+monthrating<-table(ratings$month)
+plot(monthrating,type="l",lwd=2,main="Month Rating Trend",xlab="Month",ylab="Number of Ratings")
+```
+
+#Tag I read the tags.csv file and used table() to count how many times each tag was used. Then I made a data frame and sorted it to find the most common tags. I also counted how many tags each user gave and used a histogram to show the distribution. Most users gave only a few tags. I did the same for movies to see which movies got the most tags, and made a barplot for the top 10. After that, I merged the tags and ratings data using movieId, and checked if movies tagged as "classic" had higher ratings. I found the average rating for movies with the "classic" tag to see if it was higher than normal.
+
+```{r}
+tags<-read.csv("tags.csv")
+times<-table(tags$tag)
+times1<-as.data.frame(times)
+colnames(times1)<-c("tag","times")
+times1<-times1[order(-times1$times), ]
+usertag<-table(tags$userId)
+hist(usertag,breaks = 20,main="distribution of users' tag",xlab="numbers of users' tag", ylab="users numbers")
+movietag<-table(tags$movieId)
+barplot(head(sort(movietag,decreasing=TRUE),10),main="Top 10 Tagged Movies",xlab="Movie ID",ylab="Number of Tags")
+combine<-merge(tags,ratings,by = "movieId")
+classic_ratings <- tags_with_ratings[tags_with_ratings$tag == "classic", ]
+mean(classic_ratings$rating)
+```
+
+#Links loaded the links.csv file and used summary() to check the data. I found some missing values in the tmdbId column. To clean the data, I removed all rows where tmdbId was NA. This way, I kept only movies that have a valid tmdbId, which can help link this data to other movie databases.
+
+```{r}
+links<-read.csv("links.csv")
+summary(links)
+linksclean<-links[!is.na(links$tmdbId), ]
+```
+
+#Cross datasets I joined the ratings and movies data by movieId so I can use movie titles and genres with ratings. Then, I grouped the data by genre to find the average rating and how many ratings each genre has. I sorted the genres by their average rating from high to low. After that, I found the top movies by average rating, but only for movies that have 50 or more ratings to make sure the result is good. I also looked at each user’s favorite genres by splitting the genres and calculating the average rating each user gave for every genre. Finally, I joined tags and ratings to check if movies tagged “classic” have higher average ratings.
+
+```{r}
+ratingsmovies<-merge(ratings,movies,by="movieId")
+genrerating<-ratingsmovies |>
+  group_by(genres) |>
+  summarise(
+    meanrating=mean(rating),
+    count=n()
+  ) |>
+  arrange(desc(meanrating))
+top<-ratingsmovies |>
+  group_by(movieId, title) |>
+  summarise(
+    meanrating=mean(rating),
+    num_ratings=n()
+  ) |>
+  filter(num_ratings>=50) |>
+  arrange(desc(meanrating))
+userpref<-ratingsmovies|>
+  separate_rows(genres,sep="\\|") |>
+  group_by(userId, genres) |>
+  summarise(meanrating=mean(rating), .groups='drop')
+head(userpref,10)
+tagratings<-merge(tags,ratings,by=c("userId","movieId"))
+classicratings<-tagratings |>
+  filter(grepl("classic",tag,ignore.case=TRUE)) |>
+  summarise(meanrating=mean(rating),count=n())
+classic_ratings
+```
